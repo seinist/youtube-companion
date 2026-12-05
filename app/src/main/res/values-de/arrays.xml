@@ -53,7 +53,7 @@
         <item>Englisch</item>
     </string-array>
     <string-array name="audio_bitrate_entries">
-        <item>Auto (höchste)</item>
+        <item>Auto (spart mobile Daten)</item>
         <item>Hoch</item>
         <item>Mittel</item>
         <item>Niedrig</item>

@@ -922,14 +922,8 @@ class ExoPlayerVideoFragment : Fragment(), VideoSessionBridge.Controller {
         }
     }
 
-    private fun audioPrefs(): StreamResolver.AudioPrefs {
-        val settings = SettingsRepository(requireContext())
-        return StreamResolver.AudioPrefs(
-            language = settings.getAudioLanguage(),
-            bitrate = settings.getAudioBitrate(),
-            preferHardware = true
-        )
-    }
+    private fun audioPrefs(): StreamResolver.AudioPrefs =
+        StreamResolver.AudioPrefs.forPlayback(requireContext(), preferHardware = true)
 
     private fun applyPlaybackSpeed() {
         player?.setPlaybackSpeed(SettingsRepository(requireContext()).getPlaybackSpeed())

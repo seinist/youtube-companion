@@ -90,9 +90,27 @@ class StreamResolver {
 
     data class AudioPrefs(
         val language: String = "original",
+        /** Resolver mode, see [AudioBitratePolicy]; build it with [forPlayback]. */
         val bitrate: String = "auto",
         val preferHardware: Boolean = false
-    )
+    ) {
+        companion object {
+            /**
+             * The user's audio settings for a player that starts now: "auto" bitrate becomes the
+             * data-saving mode on a metered network ([AudioBitratePolicy]).
+             */
+            fun forPlayback(context: android.content.Context, preferHardware: Boolean = false): AudioPrefs {
+                val settings = SettingsRepository(context)
+                return AudioPrefs(
+                    language = settings.getAudioLanguage(),
+                    bitrate = AudioBitratePolicy.effective(
+                        settings.getAudioBitrate(), NetworkPolicy.isMeteredCached(context)
+                    ),
+                    preferHardware = preferHardware
+                )
+            }
+        }
+    }
 
     /** Drop cached, signed YouTube URLs before retrying after a player/source error. */
     fun invalidate(videoId: String) {
@@ -169,7 +187,7 @@ class StreamResolver {
             // renditions: playing that audio playlist directly loads no video at all (~1 MB/min
             // instead of the 144p variant plus audio).
             if (live) {
-                liveAudioRendition(extractor, preferLow = audioPrefs.bitrate == "low")?.let { url ->
+                liveAudioRendition(extractor, preferLow = AudioBitratePolicy.prefersLowRendition(audioPrefs.bitrate))?.let { url ->
                     HeadUnitDiagnostics.event("StreamResolver", "audio videoId=$videoId source=hls-audio-rendition")
                     return@withContext Result.Success(
                         streamUrl = url,
@@ -621,23 +639,8 @@ class StreamResolver {
         }
     }
 
-    private fun pickByBitrate(streams: List<AudioStream>, bitrate: String): AudioStream? {
-        if (streams.isEmpty()) return null
-        // Prefer stable AAC (~128–160 kbps itag 140) over very low Opus when "auto":
-        // tiny streams underrun more easily on flaky mobile networks.
-        val sorted = streams.sortedBy { audioBitrateBitsPerSecond(it.averageBitrate) }
-        return when (bitrate.lowercase(Locale.ROOT)) {
-            "low" -> sorted.firstOrNull()
-            "medium" -> sorted.getOrNull(sorted.size / 2) ?: sorted.lastOrNull()
-            "high" -> sorted.lastOrNull()
-            else -> {
-                streams
-                    .filter { audioBitrateBitsPerSecond(it.averageBitrate) in 96_000..192_000 }
-                    .maxByOrNull { audioBitrateBitsPerSecond(it.averageBitrate) }
-                    ?: streams.maxByOrNull { audioBitrateBitsPerSecond(it.averageBitrate) }
-            }
-        }
-    }
+    private fun pickByBitrate(streams: List<AudioStream>, bitrate: String): AudioStream? =
+        AudioBitratePolicy.pick(streams, bitrate) { audioBitrateBitsPerSecond(it.averageBitrate) }
 
     /** Prefer progressive HTTP; fall back to all URLs if YouTube only offers adaptive. */
     private fun <T : Stream> preferProgressive(streams: List<T>): List<T> {

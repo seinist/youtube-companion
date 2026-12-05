@@ -163,10 +163,6 @@ object PlayerFactory {
             trackSelections: Array<out ExoTrackSelection?>
         ) = delegate.onTracksSelected(parameters, trackGroups, trackSelections)
 
-        override fun onStopped(playerId: PlayerId) = delegate.onStopped(playerId)
-
-        override fun onReleased(playerId: PlayerId) = delegate.onReleased(playerId)
-
         override fun getAllocator(playerId: PlayerId): Allocator = delegate.getAllocator(playerId)
 
         override fun getBackBufferDurationUs(playerId: PlayerId): Long =
@@ -175,12 +171,48 @@ object PlayerFactory {
         override fun retainBackBufferFromKeyframe(playerId: PlayerId): Boolean =
             delegate.retainBackBufferFromKeyframe(playerId)
 
-        override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
-            val wanted = delegate.shouldContinueLoading(parameters)
-            if (!wanted) return false
+        /**
+         * Set once the metered ceiling was reached; loading resumes only below the regular
+         * minimum buffer, as DefaultLoadControl does at its own maximum. Without this the player
+         * topped the buffer up again after every consumed segment, which kept the cellular radio
+         * in its high-power state for the whole video instead of short bursts.
+         */
+        @Volatile private var meteredPause = false
+
+        override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean =
+            decide(delegate.shouldContinueLoading(parameters), parameters.bufferedDurationUs)
+
+        /** Pure decision (unit-tested); [delegateWants] is DefaultLoadControl's own answer. */
+        internal fun decide(delegateWants: Boolean, bufferedDurationUs: Long): Boolean {
+            if (!delegateWants) {
+                meteredPause = false
+                return false
+            }
             // Never starve playback below the regular minimum buffer.
-            if (parameters.bufferedDurationUs < MIN_BUFFER_MS * 1_000L) return true
-            return !(parameters.bufferedDurationUs >= meteredMaxBufferUs && isMetered())
+            if (bufferedDurationUs < MIN_BUFFER_MS * 1_000L) {
+                meteredPause = false
+                return true
+            }
+            if (!isMetered()) {
+                meteredPause = false
+                return true
+            }
+            if (meteredPause) return false
+            if (bufferedDurationUs >= meteredMaxBufferUs) {
+                meteredPause = true
+                return false
+            }
+            return true
+        }
+
+        override fun onStopped(playerId: PlayerId) {
+            meteredPause = false
+            delegate.onStopped(playerId)
+        }
+
+        override fun onReleased(playerId: PlayerId) {
+            meteredPause = false
+            delegate.onReleased(playerId)
         }
 
         override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean =

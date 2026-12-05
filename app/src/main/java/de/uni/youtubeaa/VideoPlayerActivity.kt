@@ -1125,10 +1125,7 @@ class VideoPlayerActivity : AppCompatActivity(), VideoSessionBridge.Controller {
         player?.setPlaybackSpeed(settings.getPlaybackSpeed())
     }
 
-    private fun audioPrefs() = StreamResolver.AudioPrefs(
-        language = settings.getAudioLanguage(),
-        bitrate = settings.getAudioBitrate()
-    )
+    private fun audioPrefs() = StreamResolver.AudioPrefs.forPlayback(this)
 
     private fun playIndex(
         index: Int,

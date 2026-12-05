@@ -92,6 +92,52 @@ object HlsLayout {
 }
 
 /**
+ * Audio bitrate choice (pure, unit-tested). "auto" takes the best stable stream (~128-160 kbit/s,
+ * itag 140/251) on Wi-Fi. On mobile data it becomes [SAVER]: the best stream in
+ * [SAVER_MIN_BPS]..[SAVER_MAX_BPS] (YouTube: Opus ~70 kbit/s, itag 250, or HE-AAC 48 kbit/s,
+ * itag 139), which halves the audio cost of every video and of audio-only listening in the car
+ * (~30 instead of ~65 MB per hour). Explicit choices are never changed.
+ */
+object AudioBitratePolicy {
+    const val AUTO = "auto"
+    const val SAVER = "saver"
+    const val SAVER_MIN_BPS = 40_000
+    const val SAVER_MAX_BPS = 100_000
+    private const val AUTO_MIN_BPS = 96_000
+    private const val AUTO_MAX_BPS = 192_000
+
+    /** The mode handed to the resolver for the user's [setting]. */
+    fun effective(setting: String?, metered: Boolean): String {
+        val normalized = setting?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() } ?: AUTO
+        return if (metered && normalized == AUTO) SAVER else normalized
+    }
+
+    /** True when a live stream should take its smaller audio rendition. */
+    fun prefersLowRendition(mode: String): Boolean =
+        mode.lowercase(Locale.ROOT).let { it == "low" || it == SAVER }
+
+    /** Picks one of [items]; [bitrateOf] is in bit/s, 0 or less when unknown. */
+    fun <T> pick(items: List<T>, mode: String, bitrateOf: (T) -> Int): T? {
+        if (items.isEmpty()) return null
+        val sorted = items.sortedBy(bitrateOf)
+        return when (mode.lowercase(Locale.ROOT)) {
+            "low" -> sorted.first()
+            "medium" -> sorted[sorted.size / 2]
+            "high" -> sorted.last()
+            SAVER -> items.filter { bitrateOf(it) in SAVER_MIN_BPS..SAVER_MAX_BPS }.maxByOrNull(bitrateOf)
+                // Nothing in range: the cheapest stream that is still above it, else the best
+                // of the tiny ones (all below 40 kbit/s only happens for odd uploads).
+                ?: items.filter { bitrateOf(it) > SAVER_MAX_BPS }.minByOrNull(bitrateOf)
+                ?: sorted.last()
+            // Prefer stable AAC/Opus (~128-160 kbit/s) over very low rates on Wi-Fi: tiny
+            // streams underrun more easily on flaky networks.
+            else -> items.filter { bitrateOf(it) in AUTO_MIN_BPS..AUTO_MAX_BPS }.maxByOrNull(bitrateOf)
+                ?: items.maxByOrNull(bitrateOf)
+        }
+    }
+}
+
+/**
  * Background live-stream auto-stop (pure, unit-tested). A live stream never ends on its own, so
  * one left playing in the background (player closed via Home / screen-off) is stopped after the
  * configured time without user interaction.
