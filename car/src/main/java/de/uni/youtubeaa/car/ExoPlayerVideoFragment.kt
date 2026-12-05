@@ -102,6 +102,11 @@ class ExoPlayerVideoFragment : Fragment(), VideoSessionBridge.Controller {
     private var performanceAdaptJob: Job? = null
     private var thermalRecoveryJob: Job? = null
     private var dropPressureRecoveryJob: Job? = null
+    private val dropPressureBackoff = DropPressureBackoff(
+        baseMs = DROP_PRESSURE_RECOVERY_MS,
+        maxMs = DROP_PRESSURE_MAX_RECOVERY_MS,
+        relapseWindowMs = DROP_PRESSURE_RELAPSE_WINDOW_MS
+    )
     private var fpsFallbackRelaxedForItem = false
     private var projectionSnapshot = ProjectionPerformanceState.snapshot()
     private var observedThermalStatus = -1
@@ -786,8 +791,10 @@ class ExoPlayerVideoFragment : Fragment(), VideoSessionBridge.Controller {
             // Any continuing pressure extends the cool-down. Otherwise a steady drop rate would
             // reset back to full Auto quality while the renderer is still overloaded.
             dropPressureRecoveryJob?.cancel()
+            val recoveryDelayMs = dropPressureBackoff.onPressure(SystemClock.elapsedRealtime())
             dropPressureRecoveryJob = viewLifecycleOwner.lifecycleScope.launch {
-                delay(DROP_PRESSURE_RECOVERY_MS)
+                delay(recoveryDelayMs)
+                dropPressureBackoff.onRecovered(SystemClock.elapsedRealtime())
                 droppedFramePressureStatus = 0
                 schedulePerformanceAdaptation("drop-pressure-recover")
             }
@@ -1990,8 +1997,16 @@ class ExoPlayerVideoFragment : Fragment(), VideoSessionBridge.Controller {
         private const val THERMAL_POLL_INTERVAL_MS = 5_000L
         private const val THERMAL_RECOVERY_DELAY_MS = 60_000L
         private const val DROP_PRESSURE_RECOVERY_MS = 20_000L
-        /** Drops above this buffered duration are not a reason to lower Auto. */
-        private const val DROP_PRESSURE_HEALTHY_BUFFER_MS = 8_000L
+        /** Upper bound of the doubled cool-down when drops keep returning after recovery. */
+        private const val DROP_PRESSURE_MAX_RECOVERY_MS = 10 * 60_000L
+        private const val DROP_PRESSURE_RELAPSE_WINDOW_MS = 60_000L
+        /**
+         * Drops above this buffered duration are not a reason to lower Auto. Kept below the 8 s
+         * floor down to which the metered read-ahead plays before loading again; at 8 s every
+         * refill cycle on mobile data counted as pressure and changed the budget, and each
+         * budget change re-downloads the buffered video.
+         */
+        private const val DROP_PRESSURE_HEALTHY_BUFFER_MS = 5_000L
         /** Suppress drop-pressure while Media3 rebuilds after a quality/track adaptation. */
         private const val DROP_PRESSURE_ADAPT_GRACE_MS = 5_000L
         /** Drop bursts shorter than this are treated as seek/override noise. */

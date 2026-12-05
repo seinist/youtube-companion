@@ -128,3 +128,36 @@ object CarVideoPolicy {
         }
     }
 }
+
+/**
+ * Cool-down before Auto steps back up after frame-drop pressure (pure, unit-tested). Every
+ * budget change makes Media3 drop the buffered video and fetch it again in the new rung, so a
+ * device that keeps dropping frames (software decoding, an overloaded SoC) must not oscillate
+ * 720 -> 480 -> 720 every 20 s: each new pressure episode that starts soon after a recovery
+ * doubles the cool-down, up to [maxMs]. A calm period longer than [relapseWindowMs] resets it.
+ */
+class DropPressureBackoff(
+    private val baseMs: Long,
+    private val maxMs: Long,
+    private val relapseWindowMs: Long
+) {
+    private var delayMs = baseMs
+    private var inEpisode = false
+    private var lastRecoveryAtMs: Long? = null
+
+    /** Pressure was seen; returns the delay before the next recovery attempt. */
+    fun onPressure(nowMs: Long): Long {
+        if (!inEpisode) {
+            inEpisode = true
+            val relapse = lastRecoveryAtMs?.let { nowMs - it in 0..relapseWindowMs } == true
+            delayMs = if (relapse) minOf(delayMs * 2, maxMs) else baseMs
+        }
+        return delayMs
+    }
+
+    /** The cool-down ran out and Auto returns to the full budget. */
+    fun onRecovered(nowMs: Long) {
+        inEpisode = false
+        lastRecoveryAtMs = nowMs
+    }
+}
