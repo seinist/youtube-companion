@@ -86,24 +86,40 @@ object ThumbnailImageLoader {
     fun peek(url: String?, quality: String = "auto", targetPx: Int = 1280): Bitmap? {
         if (url.isNullOrBlank()) return null
         val size = ThumbnailSizing.bucket(targetPx)
-        return ThumbnailSizing.candidates(url, quality, targetPx)
+        return cacheOrder(url, quality, targetPx, isMetered())
             .firstNotNullOfOrNull { memoryCache.get("$it#$size") }
     }
 
     suspend fun load(url: String?, quality: String = "auto", targetPx: Int = 1280): Bitmap? {
         if (url.isNullOrBlank()) return null
+        val metered = isMetered()
         peek(url, quality, targetPx)?.let { return it }
         val dispatcher = if (CarPlaybackQos.isProjectedVideoVisible()) projectionDecodeDispatcher else decodeDispatcher
         return withContext(dispatcher) {
             if (!CarPlaybackQos.isProjectedVideoVisible()) pruneCacheIfNeeded()
-            ThumbnailSizing.candidates(url, quality, targetPx).firstNotNullOfOrNull { candidate ->
+            val size = ThumbnailSizing.bucket(targetPx)
+            // Mobile data: any size already on disk (also the larger one cached on Wi-Fi) beats
+            // a download; only then the smaller metered candidate is fetched.
+            val cached = if (!metered) null else cacheOrder(url, quality, targetPx, true).firstNotNullOfOrNull { candidate ->
                 currentCoroutineContext().ensureActive()
-                loadCandidate(candidate, ThumbnailSizing.bucket(targetPx))
+                loadCandidate(candidate, size, allowNetwork = false)
+            }
+            cached ?: ThumbnailSizing.candidates(url, quality, targetPx, metered).firstNotNullOfOrNull { candidate ->
+                currentCoroutineContext().ensureActive()
+                loadCandidate(candidate, size)
             }
         }
     }
 
-    private suspend fun loadCandidate(url: String, size: Int): Bitmap? {
+    private fun isMetered(): Boolean = appContext?.let(NetworkPolicy::isMeteredCached) ?: false
+
+    /** Candidates to look up in the caches: the network order, then the unmetered sizes. */
+    private fun cacheOrder(url: String, quality: String, targetPx: Int, metered: Boolean): List<String> {
+        val wanted = ThumbnailSizing.candidates(url, quality, targetPx, metered)
+        return if (!metered) wanted else (wanted + ThumbnailSizing.candidates(url, quality, targetPx, false)).distinct()
+    }
+
+    private suspend fun loadCandidate(url: String, size: Int, allowNetwork: Boolean = true): Bitmap? {
         val memoryKey = "$url#$size"
         memoryCache.get(memoryKey)?.let { return it }
         val key = sha256(url)
@@ -127,6 +143,7 @@ object ThumbnailImageLoader {
                 }
                 imageFile.delete()
             }
+            if (!allowNetwork) return@withLock null
             val gate = if (CarPlaybackQos.isProjectedVideoVisible()) projectionNetworkGate else networkGate
             when (val result = gate.withPermit { download(url) }) {
                 DownloadResult.Missing -> { markMiss(missFile); null }

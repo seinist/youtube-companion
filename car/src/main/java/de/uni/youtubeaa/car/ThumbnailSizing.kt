@@ -32,7 +32,11 @@ internal object ThumbnailSizing {
     /** Channel avatar size parameter on yt3.ggpht.com / yt3.googleusercontent.com (`=s900-c-k…`). */
     private val avatarSize = Regex("=s(\\d+)(?=-|$)")
 
-    fun candidates(url: String, quality: String, targetPx: Int): List<String> {
+    /**
+     * [metered]: "auto" on mobile data goes one size class down (mq up to 480 px, hq above,
+     * never sd/maxres); explicit thumbnail qualities are kept.
+     */
+    fun candidates(url: String, quality: String, targetPx: Int, metered: Boolean = false): List<String> {
         if (isAvatarHost(url)) return avatarCandidates(url, targetPx)
         if (!url.contains("i.ytimg.com/vi") && !url.contains("img.youtube.com/vi")) return listOf(url)
         // Only mqdefault (320x180) and hqdefault (480x360) exist for every video; maxresdefault
@@ -49,6 +53,8 @@ internal object ThumbnailSizing {
             "medium" -> listOf("hqdefault.jpg", "mqdefault.jpg")
             "low" -> listOf("mqdefault.jpg", "default.jpg")
             else -> when {
+                metered && targetPx <= METERED_MQ_MAX_TARGET_PX -> listOf("mqdefault.jpg", "hqdefault.jpg")
+                metered -> listOf("hqdefault.jpg", "mqdefault.jpg")
                 targetPx <= 320 -> listOf("mqdefault.jpg", "hqdefault.jpg")
                 targetPx <= 640 -> listOf("hqdefault.jpg", "mqdefault.jpg")
                 // Large phone cards: 640 px is plenty on a phone screen and costs about a third
@@ -98,6 +104,9 @@ internal object ThumbnailSizing {
             ?: options.maxByOrNull { it.second.toLong() * it.third }
         return chosen?.first
     }
+
+    /** Largest "auto" target that takes the 320x180 image on mobile data (list rows). */
+    const val METERED_MQ_MAX_TARGET_PX = 480
 
     /** Large enough for the biggest view (phone card / AA art, 640-720 px). */
     const val SOURCE_MIN_LONG_SIDE = 720
