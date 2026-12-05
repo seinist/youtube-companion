@@ -15,7 +15,7 @@ import kotlinx.coroutines.sync.withLock
  *
  * - Startseite is loaded once and then stays the list the user is reading. It only grows by
  *   "more" (appended, nothing moves) and is only replaced by an explicit refresh.
- * - Abos show the remembered feed at once. Older than [SUBSCRIPTION_VISIBLE_TTL_MS], the feed is
+ * - Abos show the remembered feed at once. Older than [visibleTtlMs] (1 min, 5 min on mobile data), the feed is
  *   fetched silently and replaces the list only if something visible changed; a failed silent
  *   fetch changes nothing. A filter chip is an explicit request and never refreshed silently.
  * - The channel strip is loaded once and kept; only an explicit refresh fetches it again, and a
@@ -32,7 +32,9 @@ class FeedStore<V>(
     private val source: Source<V>,
     private val key: (V) -> String,
     private val visibleKey: (V) -> Any?,
-    private val now: () -> Long = System::currentTimeMillis
+    private val now: () -> Long = System::currentTimeMillis,
+    /** Age after which the silent refresh fetches again; longer on mobile data. */
+    private val visibleTtlMs: () -> Long = { SUBSCRIPTION_VISIBLE_TTL_MS }
 ) {
     interface Source<V> {
         /** Identifies the signed-in account; a change drops every remembered list. */
@@ -142,7 +144,7 @@ class FeedStore<V>(
             val old = subscriptionState.value
             if (!old.loaded || old.chip != null) return old
             val age = now() - old.fetchedAtMs
-            if (old.fetchedAtMs != 0L && age in 0 until SUBSCRIPTION_VISIBLE_TTL_MS) return old
+            if (old.fetchedAtMs != 0L && age in 0 until visibleTtlMs()) return old
             applyFeed(source.subscriptionFeed(true, false, null), chip = null, replace = true, silent = true)
             return subscriptionState.value
         } finally {

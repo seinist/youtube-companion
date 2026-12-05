@@ -265,4 +265,18 @@ object DataSaverPolicy {
 
     fun maxBufferMs(metered: Boolean, defaultMaxBufferMs: Int): Int =
         if (metered) minOf(defaultMaxBufferMs, METERED_MAX_BUFFER_MS) else defaultMaxBufferMs
+
+    /** Silent refresh of a feed already on screen: every minute on Wi-Fi, every 5 on mobile data. */
+    const val FEED_REVALIDATE_TTL_MS = 60_000L
+    const val METERED_FEED_REVALIDATE_TTL_MS = 5 * 60_000L
+
+    fun feedRevalidateTtlMs(metered: Boolean): Long =
+        if (metered) METERED_FEED_REVALIDATE_TTL_MS else FEED_REVALIDATE_TTL_MS
+
+    /**
+     * Browse prefetch of the neighbouring tabs (their feed plus a screen of thumbnails) only
+     * on unmetered networks; on mobile data a tab loads when it is opened. Local tabs (history,
+     * playlist) cost nothing and are always fine.
+     */
+    fun prefetchNeighborTabs(metered: Boolean): Boolean = !metered
 }

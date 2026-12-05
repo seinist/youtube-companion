@@ -103,6 +103,13 @@ class DataSaverPolicyTest {
         assertNull(AudioBitratePolicy.pick(emptyList<Int>(), "saver") { it })
     }
 
+    @Test fun `background browse traffic is reduced on mobile data`() {
+        assertEquals(60_000L, DataSaverPolicy.feedRevalidateTtlMs(metered = false))
+        assertEquals(300_000L, DataSaverPolicy.feedRevalidateTtlMs(metered = true))
+        assertTrue(DataSaverPolicy.prefetchNeighborTabs(metered = false))
+        assertFalse(DataSaverPolicy.prefetchNeighborTabs(metered = true))
+    }
+
     @Test fun `mobile data is always metered for the data saver`() {
         assertTrue(NetworkPolicy.meteredFrom(notMetered = false, cellular = true))
         // Carrier "unmetered" 5G flag still costs mobile data in Android's accounting.

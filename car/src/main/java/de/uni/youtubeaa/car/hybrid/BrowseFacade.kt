@@ -5,6 +5,8 @@ import android.content.Context
 import android.support.v4.media.MediaDescriptionCompat
 import de.uni.youtubeaa.car.AppText
 import de.uni.youtubeaa.car.BrowseListCache
+import de.uni.youtubeaa.car.DataSaverPolicy
+import de.uni.youtubeaa.car.NetworkPolicy
 import de.uni.youtubeaa.car.R
 import de.uni.youtubeaa.car.WatchHistoryStore
 import de.uni.youtubeaa.car.VideoMetadataRefetcher
@@ -328,7 +330,8 @@ class BrowseFacade(private val context: Context) {
                 override suspend fun subscriptionChannels(forceRefresh: Boolean) = this@BrowseFacade.subscriptionChannels(forceRefresh)
             },
             key = { it.mediaId.orEmpty() },
-            visibleKey = { listOf(it.mediaId, it.title?.toString(), it.subtitle?.toString(), it.iconUri?.toString()) }
+            visibleKey = { listOf(it.mediaId, it.title?.toString(), it.subtitle?.toString(), it.iconUri?.toString()) },
+            visibleTtlMs = { DataSaverPolicy.feedRevalidateTtlMs(NetworkPolicy.isMeteredCached(appContext)) }
         ).also { sharedFeedStore = it }
     }
 
