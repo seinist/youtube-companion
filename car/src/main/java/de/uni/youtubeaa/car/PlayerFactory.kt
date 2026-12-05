@@ -147,9 +147,6 @@ object PlayerFactory {
         private val delegate: LoadControl,
         private val isMetered: () -> Boolean
     ) : LoadControl {
-        private val meteredMaxBufferUs =
-            DataSaverPolicy.maxBufferMs(metered = true, defaultMaxBufferMs = MAX_BUFFER_MS) * 1_000L
-
         // LoadControl's modern PlayerId/Parameters methods have throwing compatibility defaults.
         // Kotlin interface delegation only emits forwards for abstract members, so relying on
         // `LoadControl by delegate` silently selected those defaults and crashed every player at
@@ -171,47 +168,25 @@ object PlayerFactory {
         override fun retainBackBufferFromKeyframe(playerId: PlayerId): Boolean =
             delegate.retainBackBufferFromKeyframe(playerId)
 
-        /**
-         * Set once the metered ceiling was reached; loading resumes only below the regular
-         * minimum buffer, as DefaultLoadControl does at its own maximum. Without this the player
-         * topped the buffer up again after every consumed segment, which kept the cellular radio
-         * in its high-power state for the whole video instead of short bursts.
-         */
-        @Volatile private var meteredPause = false
+        private val gate = MeteredLoadGate(
+            minBufferUs = MIN_BUFFER_MS * 1_000L,
+            meteredMaxBufferUs = DataSaverPolicy.maxBufferMs(metered = true, defaultMaxBufferMs = MAX_BUFFER_MS) * 1_000L
+        )
 
         override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean =
             decide(delegate.shouldContinueLoading(parameters), parameters.bufferedDurationUs)
 
-        /** Pure decision (unit-tested); [delegateWants] is DefaultLoadControl's own answer. */
-        internal fun decide(delegateWants: Boolean, bufferedDurationUs: Long): Boolean {
-            if (!delegateWants) {
-                meteredPause = false
-                return false
-            }
-            // Never starve playback below the regular minimum buffer.
-            if (bufferedDurationUs < MIN_BUFFER_MS * 1_000L) {
-                meteredPause = false
-                return true
-            }
-            if (!isMetered()) {
-                meteredPause = false
-                return true
-            }
-            if (meteredPause) return false
-            if (bufferedDurationUs >= meteredMaxBufferUs) {
-                meteredPause = true
-                return false
-            }
-            return true
-        }
+        /** [delegateWants] is DefaultLoadControl's own answer; see [MeteredLoadGate]. */
+        internal fun decide(delegateWants: Boolean, bufferedDurationUs: Long): Boolean =
+            gate.shouldLoad(delegateWants, bufferedDurationUs, isMetered)
 
         override fun onStopped(playerId: PlayerId) {
-            meteredPause = false
+            gate.reset()
             delegate.onStopped(playerId)
         }
 
         override fun onReleased(playerId: PlayerId) {
-            meteredPause = false
+            gate.reset()
             delegate.onReleased(playerId)
         }
 

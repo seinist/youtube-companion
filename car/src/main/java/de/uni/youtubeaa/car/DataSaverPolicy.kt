@@ -32,6 +32,30 @@ enum class SourceLayout {
         get() = this == MUXED_MANIFEST || this == HLS_PENDING
 }
 
+/**
+ * Read-ahead hysteresis on metered networks (pure, unit-tested). Once the buffer reached the
+ * metered ceiling, loading resumes only below the regular minimum buffer, as DefaultLoadControl
+ * does at its own maximum. Topping the buffer up after every consumed segment kept the cellular
+ * radio in its high-power state for the whole video instead of short bursts.
+ */
+class MeteredLoadGate(private val minBufferUs: Long, private val meteredMaxBufferUs: Long) {
+    @Volatile private var paused = false
+
+    fun reset() {
+        paused = false
+    }
+
+    fun shouldLoad(delegateWants: Boolean, bufferedUs: Long, metered: () -> Boolean): Boolean {
+        // The delegate's "no" always wins; never starve playback below the minimum buffer.
+        if (!delegateWants) return false.also { paused = false }
+        if (bufferedUs < minBufferUs) return true.also { paused = false }
+        if (!metered()) return true.also { paused = false }
+        if (paused) return false
+        if (bufferedUs >= meteredMaxBufferUs) return false.also { paused = true }
+        return true
+    }
+}
+
 /** Pure HLS layout detection (unit-tested); fed from Media3's loaded multivariant playlist. */
 object HlsLayout {
     /**
