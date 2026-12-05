@@ -32,6 +32,30 @@ enum class SourceLayout {
         get() = this == MUXED_MANIFEST || this == HLS_PENDING
 }
 
+/**
+ * Read-ahead hysteresis on metered networks (pure, unit-tested). Once the buffer reached the
+ * metered ceiling, loading resumes only below the regular minimum buffer, as DefaultLoadControl
+ * does at its own maximum. Topping the buffer up after every consumed segment kept the cellular
+ * radio in its high-power state for the whole video instead of short bursts.
+ */
+class MeteredLoadGate(private val minBufferUs: Long, private val meteredMaxBufferUs: Long) {
+    @Volatile private var paused = false
+
+    fun reset() {
+        paused = false
+    }
+
+    fun shouldLoad(delegateWants: Boolean, bufferedUs: Long, metered: () -> Boolean): Boolean {
+        // The delegate's "no" always wins; never starve playback below the minimum buffer.
+        if (!delegateWants) return false.also { paused = false }
+        if (bufferedUs < minBufferUs) return true.also { paused = false }
+        if (!metered()) return true.also { paused = false }
+        if (paused) return false
+        if (bufferedUs >= meteredMaxBufferUs) return false.also { paused = true }
+        return true
+    }
+}
+
 /** Pure HLS layout detection (unit-tested); fed from Media3's loaded multivariant playlist. */
 object HlsLayout {
     /**
@@ -88,6 +112,52 @@ object HlsLayout {
     private fun resolve(baseUrl: String?, uri: String): String {
         if (baseUrl == null || uri.startsWith("http://") || uri.startsWith("https://")) return uri
         return runCatching { java.net.URI(baseUrl).resolve(uri).toString() }.getOrDefault(uri)
+    }
+}
+
+/**
+ * Audio bitrate choice (pure, unit-tested). "auto" takes the best stable stream (~128-160 kbit/s,
+ * itag 140/251) on Wi-Fi. On mobile data it becomes [SAVER]: the best stream in
+ * [SAVER_MIN_BPS]..[SAVER_MAX_BPS] (YouTube: Opus ~70 kbit/s, itag 250, or HE-AAC 48 kbit/s,
+ * itag 139), which halves the audio cost of every video and of audio-only listening in the car
+ * (~30 instead of ~65 MB per hour). Explicit choices are never changed.
+ */
+object AudioBitratePolicy {
+    const val AUTO = "auto"
+    const val SAVER = "saver"
+    const val SAVER_MIN_BPS = 40_000
+    const val SAVER_MAX_BPS = 100_000
+    private const val AUTO_MIN_BPS = 96_000
+    private const val AUTO_MAX_BPS = 192_000
+
+    /** The mode handed to the resolver for the user's [setting]. */
+    fun effective(setting: String?, metered: Boolean): String {
+        val normalized = setting?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() } ?: AUTO
+        return if (metered && normalized == AUTO) SAVER else normalized
+    }
+
+    /** True when a live stream should take its smaller audio rendition. */
+    fun prefersLowRendition(mode: String): Boolean =
+        mode.lowercase(Locale.ROOT).let { it == "low" || it == SAVER }
+
+    /** Picks one of [items]; [bitrateOf] is in bit/s, 0 or less when unknown. */
+    fun <T> pick(items: List<T>, mode: String, bitrateOf: (T) -> Int): T? {
+        if (items.isEmpty()) return null
+        val sorted = items.sortedBy(bitrateOf)
+        return when (mode.lowercase(Locale.ROOT)) {
+            "low" -> sorted.first()
+            "medium" -> sorted[sorted.size / 2]
+            "high" -> sorted.last()
+            SAVER -> items.filter { bitrateOf(it) in SAVER_MIN_BPS..SAVER_MAX_BPS }.maxByOrNull(bitrateOf)
+                // Nothing in range: the cheapest stream that is still above it, else the best
+                // of the tiny ones (all below 40 kbit/s only happens for odd uploads).
+                ?: items.filter { bitrateOf(it) > SAVER_MAX_BPS }.minByOrNull(bitrateOf)
+                ?: sorted.last()
+            // Prefer stable AAC/Opus (~128-160 kbit/s) over very low rates on Wi-Fi: tiny
+            // streams underrun more easily on flaky networks.
+            else -> items.filter { bitrateOf(it) in AUTO_MIN_BPS..AUTO_MAX_BPS }.maxByOrNull(bitrateOf)
+                ?: items.maxByOrNull(bitrateOf)
+        }
     }
 }
 
@@ -219,4 +289,18 @@ object DataSaverPolicy {
 
     fun maxBufferMs(metered: Boolean, defaultMaxBufferMs: Int): Int =
         if (metered) minOf(defaultMaxBufferMs, METERED_MAX_BUFFER_MS) else defaultMaxBufferMs
+
+    /** Silent refresh of a feed already on screen: every minute on Wi-Fi, every 5 on mobile data. */
+    const val FEED_REVALIDATE_TTL_MS = 60_000L
+    const val METERED_FEED_REVALIDATE_TTL_MS = 5 * 60_000L
+
+    fun feedRevalidateTtlMs(metered: Boolean): Long =
+        if (metered) METERED_FEED_REVALIDATE_TTL_MS else FEED_REVALIDATE_TTL_MS
+
+    /**
+     * Browse prefetch of the neighbouring tabs (their feed plus a screen of thumbnails) only
+     * on unmetered networks; on mobile data a tab loads when it is opened. Local tabs (history,
+     * playlist) cost nothing and are always fine.
+     */
+    fun prefetchNeighborTabs(metered: Boolean): Boolean = !metered
 }

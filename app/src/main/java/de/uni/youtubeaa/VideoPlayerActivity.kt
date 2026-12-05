@@ -63,6 +63,7 @@ import de.uni.youtubeaa.car.WatchHistoryStore
 import de.uni.youtubeaa.car.YouTubeMediaBrowserService
 import de.uni.youtubeaa.car.hybrid.BrowseFacade
 import de.uni.youtubeaa.car.hybrid.BrowseOutcome
+import de.uni.youtubeaa.car.channelId
 import de.uni.youtubeaa.car.formatPlaybackTime
 import de.uni.youtubeaa.car.loadThumbnailBitmap
 import de.uni.youtubeaa.car.publishedAtMs
@@ -308,7 +309,7 @@ class VideoPlayerActivity : AppCompatActivity(), VideoSessionBridge.Controller {
                 // to the audio source (which produces the black-player bug).
                 playIndex(queueIndex, resumePositionMs = resumePosition, forcePlay = keepPlaying, preserveSource = true)
             } else {
-                trackSelector?.let { PlayerFactory.setAudioOnly(it, isAudioOnlyMode(), currentSourceLayout) }
+                trackSelector?.let(::applyTrackMode)
                 updateAudioProgressUi()
                 NowPlayingBus.updatePlayback(exo.isPlaying, exo.currentPosition, exo.duration, owner = this@VideoPlayerActivity)
             }
@@ -675,21 +676,28 @@ class VideoPlayerActivity : AppCompatActivity(), VideoSessionBridge.Controller {
             visibility = if (video.subtitle.isNullOrBlank()) View.GONE else View.VISIBLE
         }
         loadArtwork(video.iconUri?.toString())
-        loadChannelAvatar(channel)
+        loadChannelAvatar(channel, video.channelId())
         loadRelatedVideos(video)
     }
 
-    private fun loadChannelAvatar(channelTitle: String) {
+    private fun loadChannelAvatar(channelTitle: String, channelId: String?) {
         channelAvatarJob?.cancel()
         val avatar = findViewById<ImageView>(R.id.player_channel_avatar)
         avatar.setPadding(9.dp(), 9.dp(), 9.dp(), 9.dp())
         avatar.setImageResource(R.drawable.ic_person)
-        if (channelTitle.isBlank()) return
+        if (channelTitle.isBlank() && channelId == null) return
 
         channelAvatarJob = lifecycleScope.launch {
-            val channels = (browseFacade.subscriptionChannels(forceRefresh = false) as? BrowseOutcome.Ok)?.data.orEmpty()
+            // Lists already in memory first. Loading the whole subscription list (FEchannels pages
+            // through up to 20 requests) only for this avatar is done on Wi-Fi only.
+            val channels = browseFacade.knownSubscriptionChannels().ifEmpty {
+                if (NetworkPolicy.isMeteredCached(this@VideoPlayerActivity)) emptyList()
+                else (browseFacade.subscriptionChannels(forceRefresh = false) as? BrowseOutcome.Ok)?.data.orEmpty()
+            }
             val wanted = normalizeChannelTitle(channelTitle)
-            val match = channels.firstOrNull { normalizeChannelTitle(it.title) == wanted } ?: return@launch
+            // Only subscribed channels: an unknown channel would cost a channel browse request.
+            val match = channels.firstOrNull { (channelId != null && it.channelId == channelId) ||
+                (wanted.isNotEmpty() && normalizeChannelTitle(it.title) == wanted) } ?: return@launch
             val url = match.thumbnailUrl ?: browseFacade.channelAvatar(match.channelId) ?: return@launch
             val bitmap = loadThumbnailBitmap(url, targetPx = 96) ?: return@launch
             if (isFinishing || isDestroyed) return@launch
@@ -1125,10 +1133,7 @@ class VideoPlayerActivity : AppCompatActivity(), VideoSessionBridge.Controller {
         player?.setPlaybackSpeed(settings.getPlaybackSpeed())
     }
 
-    private fun audioPrefs() = StreamResolver.AudioPrefs(
-        language = settings.getAudioLanguage(),
-        bitrate = settings.getAudioBitrate()
-    )
+    private fun audioPrefs() = StreamResolver.AudioPrefs.forPlayback(this)
 
     private fun playIndex(
         index: Int,
@@ -1299,6 +1304,17 @@ class VideoPlayerActivity : AppCompatActivity(), VideoSessionBridge.Controller {
                 is StreamResolver.VideoResult.Error -> showPlaybackError(result.message)
             }
         }
+    }
+
+    /**
+     * Audio-only or video tracks for the current mode. Leaving a lowest-rung pin (muxed HLS in
+     * audio mode) resets the size ceiling, so video mode re-applies the phone ceiling as well;
+     * without it a reattached player could pick any rung up to 4K.
+     */
+    private fun applyTrackMode(selector: DefaultTrackSelector) {
+        val audioOnly = isAudioOnlyMode()
+        PlayerFactory.setAudioOnly(selector, audioOnly, currentSourceLayout)
+        if (!audioOnly) applyPhoneVideoCeiling(selector)
     }
 
     private fun applyPhoneVideoCeiling(selector: DefaultTrackSelector, metered: Boolean = meteredWatcher?.isMetered ?: NetworkPolicy.isMetered(this)) {
@@ -1535,7 +1551,7 @@ class VideoPlayerActivity : AppCompatActivity(), VideoSessionBridge.Controller {
             if (!isAudioOnlyMode() && !currentSourceHasVideo) {
                 playIndex(queueIndex, PlaybackEngine.getPositionMs().coerceAtLeast(0L), exo.playWhenReady, preserveSource = true)
             } else {
-                trackSelector?.let { PlayerFactory.setAudioOnly(it, isAudioOnlyMode(), currentSourceLayout) }
+                trackSelector?.let(::applyTrackMode)
             }
             applyModeUi()
         }

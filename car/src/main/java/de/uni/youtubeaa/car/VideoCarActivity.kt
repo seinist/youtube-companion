@@ -51,6 +51,8 @@ class VideoCarActivity : CarActivity(), VideoHost, RemoteCastBus.Receiver {
     private var parkGate: ParkGate? = null
     private var parked: Boolean? = null
     private var searchDebounce: Runnable? = null
+    /** Live results while typing are full searches: only the newest one may still run. */
+    private var suggestionJob: kotlinx.coroutines.Job? = null
     /** True while the AA search box/input session should accept suggestion updates. */
     private var searchUiOpen = false
     private var pendingCastVideoId: String? = null
@@ -255,14 +257,17 @@ class VideoCarActivity : CarActivity(), VideoHost, RemoteCastBus.Receiver {
 
             override fun onSearchTextChanged(query: String) {
                 searchDebounce?.let { mainHandler.removeCallbacks(it) }
-                if (query.isBlank()) {
+                val q = query.trim()
+                if (q.length < SEARCH_MIN_CHARS) {
+                    suggestionJob?.cancel()
                     search.setSearchItems(emptyList())
                     return
                 }
-                val q = query.trim()
                 val task = Runnable { runYoutubeSearch(q, suggestionsOnly = true) }
                 searchDebounce = task
-                mainHandler.postDelayed(task, SEARCH_DEBOUNCE_MS)
+                // Each pause in typing costs a whole search: wait longer on mobile data.
+                val delayMs = if (NetworkPolicy.isMeteredCached(this@VideoCarActivity)) METERED_SEARCH_DEBOUNCE_MS else SEARCH_DEBOUNCE_MS
+                mainHandler.postDelayed(task, delayMs)
             }
 
             override fun onSearchStart() {
@@ -290,6 +295,7 @@ class VideoCarActivity : CarActivity(), VideoHost, RemoteCastBus.Receiver {
         searchUiOpen = false
         searchDebounce?.let { mainHandler.removeCallbacks(it) }
         searchDebounce = null
+        suggestionJob?.cancel()
         val search = carUiController.searchController
         runCatching { search.setSearchItems(emptyList()) }
         runCatching { search.stopSearch() }
@@ -301,7 +307,8 @@ class VideoCarActivity : CarActivity(), VideoHost, RemoteCastBus.Receiver {
         suggestionsOnly: Boolean = false,
         forceRefresh: Boolean = false
     ) {
-        scope.launch {
+        if (suggestionsOnly) suggestionJob?.cancel()
+        val job = scope.launch {
             when (val result = browseFacade.search(query, forceRefresh)) {
                 is BrowseOutcome.Ok -> {
                     if (suggestionsOnly) {
@@ -345,6 +352,7 @@ class VideoCarActivity : CarActivity(), VideoHost, RemoteCastBus.Receiver {
                 }
             }
         }
+        if (suggestionsOnly) suggestionJob = job
     }
 
 
@@ -569,5 +577,7 @@ class VideoCarActivity : CarActivity(), VideoHost, RemoteCastBus.Receiver {
         private const val TAG_WEBVIEW = "webview_video"
         private const val EXTRA_VIDEO_ID = "video_id"
         private const val SEARCH_DEBOUNCE_MS = 400L
+        private const val METERED_SEARCH_DEBOUNCE_MS = 1_000L
+        private const val SEARCH_MIN_CHARS = 3
     }
 }

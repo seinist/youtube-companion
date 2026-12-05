@@ -97,13 +97,23 @@ class MainActivity : AppCompatActivity() {
         renderAccountAvatar(if (browseFacade.isTvSignedIn()) tvTokens?.accountAvatarUrl else null)
 
         val now = android.os.SystemClock.elapsedRealtime()
-        if (hasPersonalAccess && profileJob?.isActive != true &&
-            (lastProfileAttemptMs == 0L || now - lastProfileAttemptMs >= 60_000L)) {
+        // Name and avatar change rarely: once both are stored, refresh them a few times a day
+        // instead of on every return to this screen (accounts_list + profile fallback requests).
+        val profileKnown = browseFacade.accountDisplayName() != null && !tvTokens?.accountAvatarUrl.isNullOrBlank()
+        val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(this)
+        // An account switch stores a new label/avatar (or none, which refreshes at once).
+        val refreshedRecently = profileKnown &&
+            System.currentTimeMillis() - prefs.getLong(KEY_PROFILE_REFRESHED_AT, 0L) in 0 until PROFILE_REFRESH_INTERVAL_MS
+        if (hasPersonalAccess && !refreshedRecently && profileJob?.isActive != true &&
+            (lastProfileAttemptMs == 0L || now - lastProfileAttemptMs >= PROFILE_RETRY_MS)) {
             lastProfileAttemptMs = now
             profileJob = lifecycleScope.launch {
                 browseFacade.refreshTvAccountProfile()
                 val latestKey = browseFacade.sessionStore().getTokens()?.refreshToken
                 if (latestKey != accountKey) return@launch
+                if (browseFacade.accountDisplayName() != null) {
+                    prefs.edit().putLong(KEY_PROFILE_REFRESHED_AT, System.currentTimeMillis()).apply()
+                }
                 binding.youtubeAccountName.text = browseFacade.accountDisplayName()
                     ?: getString(R.string.account_name_unavailable)
                 renderAccountAvatar(browseFacade.sessionStore().getTokens()?.accountAvatarUrl)
@@ -231,5 +241,11 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    private companion object {
+        const val KEY_PROFILE_REFRESHED_AT = "account_profile_refreshed_at"
+        const val PROFILE_REFRESH_INTERVAL_MS = 6L * 60L * 60L * 1000L
+        const val PROFILE_RETRY_MS = 60_000L
     }
 }

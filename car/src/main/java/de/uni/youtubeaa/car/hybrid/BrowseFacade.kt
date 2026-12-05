@@ -5,6 +5,8 @@ import android.content.Context
 import android.support.v4.media.MediaDescriptionCompat
 import de.uni.youtubeaa.car.AppText
 import de.uni.youtubeaa.car.BrowseListCache
+import de.uni.youtubeaa.car.DataSaverPolicy
+import de.uni.youtubeaa.car.NetworkPolicy
 import de.uni.youtubeaa.car.R
 import de.uni.youtubeaa.car.WatchHistoryStore
 import de.uni.youtubeaa.car.VideoMetadataRefetcher
@@ -216,6 +218,15 @@ class BrowseFacade(private val context: Context) {
         }
     }
 
+    /**
+     * Subscription channels already in memory (browse cache or the shared feed store); never a
+     * request. The full list pages through FEchannels (up to 20 requests), which is far too much
+     * to spend on one avatar in the player.
+     */
+    fun knownSubscriptionChannels(): List<HybridChannel> =
+        BrowseListCache.get<List<HybridChannel>>(BrowseListCache.KEY_CHANNELS)?.takeIf { it.isNotEmpty() }
+            ?: sharedFeedStore?.subscriptions?.value?.channels.orEmpty()
+
     /** Avatar from an already loaded channel list (cache or the shared feed store), no request. */
     private fun knownChannelAvatar(channelId: String): String? {
         val lists = sequenceOf(
@@ -328,7 +339,8 @@ class BrowseFacade(private val context: Context) {
                 override suspend fun subscriptionChannels(forceRefresh: Boolean) = this@BrowseFacade.subscriptionChannels(forceRefresh)
             },
             key = { it.mediaId.orEmpty() },
-            visibleKey = { listOf(it.mediaId, it.title?.toString(), it.subtitle?.toString(), it.iconUri?.toString()) }
+            visibleKey = { listOf(it.mediaId, it.title?.toString(), it.subtitle?.toString(), it.iconUri?.toString()) },
+            visibleTtlMs = { DataSaverPolicy.feedRevalidateTtlMs(NetworkPolicy.isMeteredCached(appContext)) }
         ).also { sharedFeedStore = it }
     }
 

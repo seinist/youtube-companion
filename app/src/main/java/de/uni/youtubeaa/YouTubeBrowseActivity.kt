@@ -36,6 +36,8 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import de.uni.youtubeaa.car.CarPlaybackQos
+import de.uni.youtubeaa.car.DataSaverPolicy
+import de.uni.youtubeaa.car.NetworkPolicy
 import de.uni.youtubeaa.car.StableListMerge
 import de.uni.youtubeaa.car.hybrid.BrowseFacade
 import de.uni.youtubeaa.car.hybrid.BrowseOutcome
@@ -696,8 +698,12 @@ class YouTubeBrowseActivity : AppCompatActivity() {
             visibleBrowseTabs.getOrNull(currentIndex - 1),
             visibleBrowseTabs.getOrNull(currentIndex + 1)
         )
+        // Mobile data: a neighbour costs a feed request plus its thumbnails before anyone looks
+        // at it; network tabs then load when opened. Local lists are free and stay prefetched.
+        val networkAllowed = DataSaverPolicy.prefetchNeighborTabs(NetworkPolicy.isMeteredCached(this))
         neighbors.forEach { tab ->
             if (prefetchedTabs.containsKey(tab) || prefetchJobs[tab]?.isActive == true) return@forEach
+            if (!networkAllowed && tab != BrowseTab.HISTORY && tab != BrowseTab.PLAYLIST) return@forEach
             prefetchJobs[tab] = lifecycleScope.launch {
                 val data = loadPreviewData(tab)
                 if (data != null) {
@@ -1229,7 +1235,8 @@ class YouTubeBrowseActivity : AppCompatActivity() {
         // unfiltered feed under a still highlighted chip and restart the chip's paging session.
         if (selectedChip != null) return
         val ageMs = System.currentTimeMillis() - subscriptionFeedStoredAtMs
-        if (subscriptionFeedStoredAtMs != 0L && ageMs in 0 until SUBSCRIPTION_VISIBLE_TTL_MS) return
+        val ttlMs = DataSaverPolicy.feedRevalidateTtlMs(NetworkPolicy.isMeteredCached(this))
+        if (subscriptionFeedStoredAtMs != 0L && ageMs in 0 until ttlMs) return
         if (subscriptionSilentRefreshJob?.isActive == true || contentLoadJob?.isActive == true) return
         subscriptionSilentRefreshJob = lifecycleScope.launch {
             // The store applies the TTL and keeps the list when nothing visible changed.
@@ -1894,7 +1901,6 @@ class YouTubeBrowseActivity : AppCompatActivity() {
 
     companion object {
         private const val VIDEO_ROW_BATCH_SIZE = 6
-        private const val SUBSCRIPTION_VISIBLE_TTL_MS = 60_000L
         private const val PHONE_CARD_MIN_WIDTH_DP = 180f
         private const val MAX_BROWSE_COLUMNS = 4
 

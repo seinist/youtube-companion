@@ -289,13 +289,9 @@ object PlaybackEngine : VideoSessionBridge.Controller {
      * resumes from the old source's live position (it kept playing during the resolve).
      */
     private fun resolveBackgroundAudio(videoId: String, positionMs: Long, continueFromPlayer: Boolean) {
-        val settings = SettingsRepository(appContext)
         loadJob?.cancel()
         loadJob = engineScope.launch {
-            val prefs = StreamResolver.AudioPrefs(
-                language = settings.getAudioLanguage(),
-                bitrate = settings.getAudioBitrate()
-            )
+            val prefs = StreamResolver.AudioPrefs.forPlayback(appContext)
             when (val result = streamResolver.resolveAudioStreamUrl(videoId, prefs)) {
                 is StreamResolver.Result.Success -> {
                     currentIsLive = result.isLive
@@ -592,10 +588,7 @@ object PlaybackEngine : VideoSessionBridge.Controller {
         }
         loadJob?.cancel()
         loadJob = engineScope.launch {
-            val prefs = StreamResolver.AudioPrefs(
-                language = settings.getAudioLanguage(),
-                bitrate = settings.getAudioBitrate()
-            )
+            val prefs = StreamResolver.AudioPrefs.forPlayback(appContext)
             when (val result = streamResolver.resolveAudioStreamUrl(videoId, prefs)) {
                 is StreamResolver.Result.Success -> {
                     currentIsLive = result.isLive

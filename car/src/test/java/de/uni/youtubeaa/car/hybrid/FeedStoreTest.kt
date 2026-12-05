@@ -73,6 +73,22 @@ class FeedStoreTest {
     }
 
     @Test
+    fun silentRefreshFollowsTheSuppliedTtl() = runBlocking {
+        var ttl = 5 * FeedStore.SUBSCRIPTION_VISIBLE_TTL_MS
+        val metered = FeedStore(source, key = { it.id }, visibleKey = { it }, now = { clock }, visibleTtlMs = { ttl })
+        source.feed += ok("a")
+        metered.loadSubscriptions()
+        clock += FeedStore.SUBSCRIPTION_VISIBLE_TTL_MS
+        metered.revalidateSubscriptions()
+        assertEquals(1, source.feedCalls)
+        // Back on Wi-Fi the regular minute applies to the same feed.
+        ttl = FeedStore.SUBSCRIPTION_VISIBLE_TTL_MS
+        source.feed += ok("a")
+        metered.revalidateSubscriptions()
+        assertEquals(2, source.feedCalls)
+    }
+
+    @Test
     fun unchangedSilentRefreshKeepsTheSameList() = runBlocking {
         source.feed += ok("a", "b")
         val before = store.loadSubscriptions().videos

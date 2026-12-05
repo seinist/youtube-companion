@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -24,7 +23,11 @@ object NetworkPolicy {
         val manager = context.applicationContext.getSystemService(ConnectivityManager::class.java)
             ?: return false
         val metered = try {
-            manager.isActiveNetworkMetered
+            // Same rule as the network callback ([meteredFrom]); the system's
+            // isActiveNetworkMetered treats "temporarily not metered" 5G differently, so the
+            // player and the counters disagreed about the same connection.
+            manager.getNetworkCapabilities(manager.activeNetwork)?.let(::meteredFrom)
+                ?: manager.isActiveNetworkMetered
         } catch (_: SecurityException) {
             false
         }
@@ -49,13 +52,19 @@ object NetworkPolicy {
 
     fun mobileDataQuality(context: Context): String = SettingsRepository(context).getMobileDataQuality()
 
-    internal fun meteredFrom(capabilities: NetworkCapabilities): Boolean {
-        if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) return false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_TEMPORARILY_NOT_METERED)
-        ) return false
-        return true
-    }
+    internal fun meteredFrom(capabilities: NetworkCapabilities): Boolean =
+        meteredFrom(
+            notMetered = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED),
+            cellular = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+        )
+
+    /**
+     * Pure rule (unit-tested). Mobile data is always metered for the data saver: a carrier's
+     * "temporarily not metered" 5G flag used to lift the cap (720p, watch-page prefetch) while
+     * Android still booked every byte as mobile data. Wi-Fi follows the system's metered flag,
+     * so a phone hotspot (metered hint) stays capped and home Wi-Fi does not.
+     */
+    internal fun meteredFrom(notMetered: Boolean, cellular: Boolean): Boolean = cellular || !notMetered
 }
 
 /**

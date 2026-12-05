@@ -416,11 +416,7 @@ class YouTubeMediaSession(private val context: Context) {
                 queueSize = activeQueue.size.coerceAtLeast(1), owner = nativeController)
         }
         audioLoadJob = sessionScope.launch {
-            val settings = SettingsRepository(context)
-            val audioPrefs = StreamResolver.AudioPrefs(
-                language = settings.getAudioLanguage(),
-                bitrate = settings.getAudioBitrate()
-            )
+            val audioPrefs = StreamResolver.AudioPrefs.forPlayback(context)
             when (val result = streamResolver.resolveAudioStreamUrl(videoId, audioPrefs)) {
                 is StreamResolver.Result.Success -> {
                     if (requestId != audioRequestId) return@launch

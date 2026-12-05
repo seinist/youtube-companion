@@ -20,6 +20,21 @@ class ThumbnailSizingTest {
     }
 
     @Test
+    fun meteredAutoGoesOneSizeDown() {
+        assertEquals(
+            listOf("https://i.ytimg.com/vi/abc123/mqdefault.jpg", "https://i.ytimg.com/vi/abc123/hqdefault.jpg", url),
+            ThumbnailSizing.candidates(url, "auto", 448, metered = true)
+        )
+        // Cards / player art: hq instead of the sd WebP.
+        assertEquals("https://i.ytimg.com/vi/abc123/hqdefault.jpg", ThumbnailSizing.candidates(url, "auto", 1280, metered = true).first())
+        // An explicit thumbnail quality is the user's choice, also on mobile data.
+        assertEquals(
+            ThumbnailSizing.candidates(url, "high", 1280),
+            ThumbnailSizing.candidates(url, "high", 1280, metered = true)
+        )
+    }
+
+    @Test
     fun listTargetKeepsHqJpeg() {
         assertEquals("https://i.ytimg.com/vi/abc123/hqdefault.jpg", ThumbnailSizing.candidates(url, "auto", 448).first())
     }

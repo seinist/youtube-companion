@@ -147,9 +147,6 @@ object PlayerFactory {
         private val delegate: LoadControl,
         private val isMetered: () -> Boolean
     ) : LoadControl {
-        private val meteredMaxBufferUs =
-            DataSaverPolicy.maxBufferMs(metered = true, defaultMaxBufferMs = MAX_BUFFER_MS) * 1_000L
-
         // LoadControl's modern PlayerId/Parameters methods have throwing compatibility defaults.
         // Kotlin interface delegation only emits forwards for abstract members, so relying on
         // `LoadControl by delegate` silently selected those defaults and crashed every player at
@@ -163,10 +160,6 @@ object PlayerFactory {
             trackSelections: Array<out ExoTrackSelection?>
         ) = delegate.onTracksSelected(parameters, trackGroups, trackSelections)
 
-        override fun onStopped(playerId: PlayerId) = delegate.onStopped(playerId)
-
-        override fun onReleased(playerId: PlayerId) = delegate.onReleased(playerId)
-
         override fun getAllocator(playerId: PlayerId): Allocator = delegate.getAllocator(playerId)
 
         override fun getBackBufferDurationUs(playerId: PlayerId): Long =
@@ -175,12 +168,26 @@ object PlayerFactory {
         override fun retainBackBufferFromKeyframe(playerId: PlayerId): Boolean =
             delegate.retainBackBufferFromKeyframe(playerId)
 
-        override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
-            val wanted = delegate.shouldContinueLoading(parameters)
-            if (!wanted) return false
-            // Never starve playback below the regular minimum buffer.
-            if (parameters.bufferedDurationUs < MIN_BUFFER_MS * 1_000L) return true
-            return !(parameters.bufferedDurationUs >= meteredMaxBufferUs && isMetered())
+        private val gate = MeteredLoadGate(
+            minBufferUs = MIN_BUFFER_MS * 1_000L,
+            meteredMaxBufferUs = DataSaverPolicy.maxBufferMs(metered = true, defaultMaxBufferMs = MAX_BUFFER_MS) * 1_000L
+        )
+
+        override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean =
+            decide(delegate.shouldContinueLoading(parameters), parameters.bufferedDurationUs)
+
+        /** [delegateWants] is DefaultLoadControl's own answer; see [MeteredLoadGate]. */
+        internal fun decide(delegateWants: Boolean, bufferedDurationUs: Long): Boolean =
+            gate.shouldLoad(delegateWants, bufferedDurationUs, isMetered)
+
+        override fun onStopped(playerId: PlayerId) {
+            gate.reset()
+            delegate.onStopped(playerId)
+        }
+
+        override fun onReleased(playerId: PlayerId) {
+            gate.reset()
+            delegate.onReleased(playerId)
         }
 
         override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean =

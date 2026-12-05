@@ -110,7 +110,7 @@
         <item>en</item>
     </string-array>
     <string-array name="audio_bitrate_entries">
-        <item>Auto (highest)</item>
+        <item>Auto (saves data on mobile)</item>
         <item>High</item>
         <item>Medium</item>
         <item>Low</item>

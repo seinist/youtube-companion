@@ -85,7 +85,7 @@
     <string name="player_audio_original">Original</string>
     <string name="player_audio_german">Deutsch</string>
     <string name="player_audio_english">Englisch</string>
-    <string name="player_audio_quality_auto">Auto (beste verfügbare)</string>
+    <string name="player_audio_quality_auto">Auto (spart mobile Daten)</string>
     <string name="player_audio_quality_high">Hoch</string>
     <string name="player_audio_quality_medium">Mittel</string>
     <string name="player_audio_quality_low">Niedrig</string>

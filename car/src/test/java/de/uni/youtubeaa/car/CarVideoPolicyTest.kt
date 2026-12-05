@@ -47,4 +47,22 @@ class CarVideoPolicyTest {
         assertEquals(640, budget.maxLongSide)
         assertEquals(360, budget.maxShortSide)
     }
+
+    @Test fun `drop pressure cool-down doubles while drops keep returning`() {
+        val backoff = DropPressureBackoff(baseMs = 20_000L, maxMs = 80_000L, relapseWindowMs = 60_000L)
+        var now = 0L
+        assertEquals(20_000L, backoff.onPressure(now))
+        // Continuing pressure in the same episode keeps the delay.
+        assertEquals(20_000L, backoff.onPressure(now + 5_000L))
+        now += 25_000L; backoff.onRecovered(now)
+        // Back within the relapse window: twice as long, then capped.
+        now += 10_000L; assertEquals(40_000L, backoff.onPressure(now))
+        now += 40_000L; backoff.onRecovered(now)
+        now += 1_000L; assertEquals(80_000L, backoff.onPressure(now))
+        now += 80_000L; backoff.onRecovered(now)
+        now += 1_000L; assertEquals(80_000L, backoff.onPressure(now))
+        now += 80_000L; backoff.onRecovered(now)
+        // A calm period resets it.
+        now += 120_000L; assertEquals(20_000L, backoff.onPressure(now))
+    }
 }

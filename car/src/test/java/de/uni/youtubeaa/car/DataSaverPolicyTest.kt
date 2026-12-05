@@ -73,6 +73,52 @@ class DataSaverPolicyTest {
         assertEquals(0, StreamResolver.audioBitrateBitsPerSecond(-1))
     }
 
+    @Test fun `auto audio becomes the saver mode only on metered networks`() {
+        assertEquals("auto", AudioBitratePolicy.effective("auto", metered = false))
+        assertEquals("saver", AudioBitratePolicy.effective("auto", metered = true))
+        assertEquals("saver", AudioBitratePolicy.effective(null, metered = true))
+        assertEquals("high", AudioBitratePolicy.effective("high", metered = true))
+        assertEquals("low", AudioBitratePolicy.effective("LOW", metered = false))
+        assertTrue(AudioBitratePolicy.prefersLowRendition("saver"))
+        assertTrue(AudioBitratePolicy.prefersLowRendition("low"))
+        assertFalse(AudioBitratePolicy.prefersLowRendition("auto"))
+    }
+
+    @Test fun `audio bitrate choice per mode`() {
+        // YouTube's usual set: Opus 249/250/251, HE-AAC 139, AAC 140.
+        val rates = listOf(50_000, 70_000, 160_000, 48_000, 129_000)
+        fun pick(mode: String, items: List<Int> = rates) = AudioBitratePolicy.pick(items, mode) { it }
+        assertEquals(160_000, pick("auto"))
+        assertEquals(70_000, pick("saver"))
+        assertEquals(48_000, pick("low"))
+        assertEquals(160_000, pick("high"))
+        assertEquals(70_000, pick("medium"))
+        // AAC only (head-unit hardware preference): HE-AAC on mobile data, AAC-LC on Wi-Fi.
+        assertEquals(48_000, pick("saver", listOf(48_000, 129_000)))
+        assertEquals(129_000, pick("auto", listOf(48_000, 129_000)))
+        // Nothing in the saver range: the cheapest stream above it.
+        assertEquals(129_000, pick("saver", listOf(160_000, 129_000)))
+        // Only tiny streams: the best of them.
+        assertEquals(32_000, pick("saver", listOf(24_000, 32_000)))
+        assertNull(AudioBitratePolicy.pick(emptyList<Int>(), "saver") { it })
+    }
+
+    @Test fun `background browse traffic is reduced on mobile data`() {
+        assertEquals(60_000L, DataSaverPolicy.feedRevalidateTtlMs(metered = false))
+        assertEquals(300_000L, DataSaverPolicy.feedRevalidateTtlMs(metered = true))
+        assertTrue(DataSaverPolicy.prefetchNeighborTabs(metered = false))
+        assertFalse(DataSaverPolicy.prefetchNeighborTabs(metered = true))
+    }
+
+    @Test fun `mobile data is always metered for the data saver`() {
+        assertTrue(NetworkPolicy.meteredFrom(notMetered = false, cellular = true))
+        // Carrier "unmetered" 5G flag still costs mobile data in Android's accounting.
+        assertTrue(NetworkPolicy.meteredFrom(notMetered = true, cellular = true))
+        assertFalse(NetworkPolicy.meteredFrom(notMetered = true, cellular = false))
+        // Metered Wi-Fi (phone hotspot).
+        assertTrue(NetworkPolicy.meteredFrom(notMetered = false, cellular = false))
+    }
+
     @Test fun `metered read-ahead is shortened`() {
         assertEquals(15_000, DataSaverPolicy.maxBufferMs(metered = true, defaultMaxBufferMs = 30_000))
         assertEquals(30_000, DataSaverPolicy.maxBufferMs(metered = false, defaultMaxBufferMs = 30_000))

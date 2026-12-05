@@ -92,7 +92,7 @@
     <string name="player_audio_original">Original</string>
     <string name="player_audio_german">German</string>
     <string name="player_audio_english">English</string>
-    <string name="player_audio_quality_auto">Auto (best available)</string>
+    <string name="player_audio_quality_auto">Auto (saves data on mobile)</string>
     <string name="player_audio_quality_high">High</string>
     <string name="player_audio_quality_medium">Medium</string>
     <string name="player_audio_quality_low">Low</string>
