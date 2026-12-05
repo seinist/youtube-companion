@@ -63,6 +63,7 @@ import de.uni.youtubeaa.car.WatchHistoryStore
 import de.uni.youtubeaa.car.YouTubeMediaBrowserService
 import de.uni.youtubeaa.car.hybrid.BrowseFacade
 import de.uni.youtubeaa.car.hybrid.BrowseOutcome
+import de.uni.youtubeaa.car.channelId
 import de.uni.youtubeaa.car.formatPlaybackTime
 import de.uni.youtubeaa.car.loadThumbnailBitmap
 import de.uni.youtubeaa.car.publishedAtMs
@@ -675,22 +676,30 @@ class VideoPlayerActivity : AppCompatActivity(), VideoSessionBridge.Controller {
             visibility = if (video.subtitle.isNullOrBlank()) View.GONE else View.VISIBLE
         }
         loadArtwork(video.iconUri?.toString())
-        loadChannelAvatar(channel)
+        loadChannelAvatar(channel, video.channelId())
         loadRelatedVideos(video)
     }
 
-    private fun loadChannelAvatar(channelTitle: String) {
+    private fun loadChannelAvatar(channelTitle: String, channelId: String?) {
         channelAvatarJob?.cancel()
         val avatar = findViewById<ImageView>(R.id.player_channel_avatar)
         avatar.setPadding(9.dp(), 9.dp(), 9.dp(), 9.dp())
         avatar.setImageResource(R.drawable.ic_person)
-        if (channelTitle.isBlank()) return
+        if (channelTitle.isBlank() && channelId == null) return
 
         channelAvatarJob = lifecycleScope.launch {
-            val channels = (browseFacade.subscriptionChannels(forceRefresh = false) as? BrowseOutcome.Ok)?.data.orEmpty()
+            // Lists already in memory first. Loading the whole subscription list (FEchannels pages
+            // through up to 20 requests) only for this avatar is done on Wi-Fi only.
+            val channels = browseFacade.knownSubscriptionChannels().ifEmpty {
+                if (NetworkPolicy.isMeteredCached(this@VideoPlayerActivity)) emptyList()
+                else (browseFacade.subscriptionChannels(forceRefresh = false) as? BrowseOutcome.Ok)?.data.orEmpty()
+            }
             val wanted = normalizeChannelTitle(channelTitle)
-            val match = channels.firstOrNull { normalizeChannelTitle(it.title) == wanted } ?: return@launch
-            val url = match.thumbnailUrl ?: browseFacade.channelAvatar(match.channelId) ?: return@launch
+            val match = channels.firstOrNull { (channelId != null && it.channelId == channelId) ||
+                (wanted.isNotEmpty() && normalizeChannelTitle(it.title) == wanted) }
+            val url = match?.thumbnailUrl
+                ?: (match?.channelId ?: channelId)?.let { browseFacade.channelAvatar(it) }
+                ?: return@launch
             val bitmap = loadThumbnailBitmap(url, targetPx = 96) ?: return@launch
             if (isFinishing || isDestroyed) return@launch
             avatar.setPadding(0, 0, 0, 0)

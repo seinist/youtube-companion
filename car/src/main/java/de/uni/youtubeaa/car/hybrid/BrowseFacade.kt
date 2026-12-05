@@ -218,6 +218,15 @@ class BrowseFacade(private val context: Context) {
         }
     }
 
+    /**
+     * Subscription channels already in memory (browse cache or the shared feed store); never a
+     * request. The full list pages through FEchannels (up to 20 requests), which is far too much
+     * to spend on one avatar in the player.
+     */
+    fun knownSubscriptionChannels(): List<HybridChannel> =
+        BrowseListCache.get<List<HybridChannel>>(BrowseListCache.KEY_CHANNELS)?.takeIf { it.isNotEmpty() }
+            ?: sharedFeedStore?.subscriptions?.value?.channels.orEmpty()
+
     /** Avatar from an already loaded channel list (cache or the shared feed store), no request. */
     private fun knownChannelAvatar(channelId: String): String? {
         val lists = sequenceOf(
