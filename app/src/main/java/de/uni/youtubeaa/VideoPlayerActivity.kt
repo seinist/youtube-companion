@@ -308,7 +308,7 @@ class VideoPlayerActivity : AppCompatActivity(), VideoSessionBridge.Controller {
                 // to the audio source (which produces the black-player bug).
                 playIndex(queueIndex, resumePositionMs = resumePosition, forcePlay = keepPlaying, preserveSource = true)
             } else {
-                trackSelector?.let { PlayerFactory.setAudioOnly(it, isAudioOnlyMode(), currentSourceLayout) }
+                trackSelector?.let(::applyTrackMode)
                 updateAudioProgressUi()
                 NowPlayingBus.updatePlayback(exo.isPlaying, exo.currentPosition, exo.duration, owner = this@VideoPlayerActivity)
             }
@@ -1298,6 +1298,17 @@ class VideoPlayerActivity : AppCompatActivity(), VideoSessionBridge.Controller {
         }
     }
 
+    /**
+     * Audio-only or video tracks for the current mode. Leaving a lowest-rung pin (muxed HLS in
+     * audio mode) resets the size ceiling, so video mode re-applies the phone ceiling as well;
+     * without it a reattached player could pick any rung up to 4K.
+     */
+    private fun applyTrackMode(selector: DefaultTrackSelector) {
+        val audioOnly = isAudioOnlyMode()
+        PlayerFactory.setAudioOnly(selector, audioOnly, currentSourceLayout)
+        if (!audioOnly) applyPhoneVideoCeiling(selector)
+    }
+
     private fun applyPhoneVideoCeiling(selector: DefaultTrackSelector, metered: Boolean = meteredWatcher?.isMetered ?: NetworkPolicy.isMetered(this)) {
         PlayerFactory.applyPhoneVideoCeiling(
             selector,
@@ -1532,7 +1543,7 @@ class VideoPlayerActivity : AppCompatActivity(), VideoSessionBridge.Controller {
             if (!isAudioOnlyMode() && !currentSourceHasVideo) {
                 playIndex(queueIndex, PlaybackEngine.getPositionMs().coerceAtLeast(0L), exo.playWhenReady, preserveSource = true)
             } else {
-                trackSelector?.let { PlayerFactory.setAudioOnly(it, isAudioOnlyMode(), currentSourceLayout) }
+                trackSelector?.let(::applyTrackMode)
             }
             applyModeUi()
         }

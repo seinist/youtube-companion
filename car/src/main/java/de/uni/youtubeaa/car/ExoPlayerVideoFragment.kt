@@ -565,7 +565,11 @@ class ExoPlayerVideoFragment : Fragment(), VideoSessionBridge.Controller {
         if (wasAudioOnly && !audioOnly && currentSourceHasVideo) {
             loadJob?.cancel()
             preserveSourcePosition = false
-            trackSelector?.let { PlayerFactory.setAudioOnly(it, false) }
+            trackSelector?.let {
+                // Leaving a lowest-rung pin resets the size ceiling: re-apply the budget after it.
+                PlayerFactory.setAudioOnly(it, false)
+                PlayerFactory.applyCarVideoConstraints(it, currentVideoBudget())
+            }
             exo.playWhenReady = keepPlaying
             if (keepPlaying) exo.play()
             return
