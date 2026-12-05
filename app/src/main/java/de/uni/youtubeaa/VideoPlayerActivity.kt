@@ -695,11 +695,10 @@ class VideoPlayerActivity : AppCompatActivity(), VideoSessionBridge.Controller {
                 else (browseFacade.subscriptionChannels(forceRefresh = false) as? BrowseOutcome.Ok)?.data.orEmpty()
             }
             val wanted = normalizeChannelTitle(channelTitle)
+            // Only subscribed channels: an unknown channel would cost a channel browse request.
             val match = channels.firstOrNull { (channelId != null && it.channelId == channelId) ||
-                (wanted.isNotEmpty() && normalizeChannelTitle(it.title) == wanted) }
-            val url = match?.thumbnailUrl
-                ?: (match?.channelId ?: channelId)?.let { browseFacade.channelAvatar(it) }
-                ?: return@launch
+                (wanted.isNotEmpty() && normalizeChannelTitle(it.title) == wanted) } ?: return@launch
+            val url = match.thumbnailUrl ?: browseFacade.channelAvatar(match.channelId) ?: return@launch
             val bitmap = loadThumbnailBitmap(url, targetPx = 96) ?: return@launch
             if (isFinishing || isDestroyed) return@launch
             avatar.setPadding(0, 0, 0, 0)
