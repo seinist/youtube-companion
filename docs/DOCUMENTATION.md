@@ -123,7 +123,7 @@ ExoPlayer is the native default. The older stored backend value `auto` is normal
 | Setting | Options / values | Default | Notes |
 | --- | --- | --- | --- |
 | Default audio language | Auto (original track) · Device language · Original track · German · English | Original track | Stream selection preference, not a guarantee of an additional audio track. |
-| Default audio quality | Auto (highest) · High · Medium · Low | Auto | Relative levels among available streams, not fixed bitrates. |
+| Default audio quality | Auto (saves data on mobile) · High · Medium · Low | Auto | Relative levels among available streams, not fixed bitrates. Auto takes ~128–160 kbit/s on Wi-Fi and ~50–70 kbit/s on mobile data. |
 
 ### Appearance
 
@@ -192,7 +192,19 @@ The car player accounts for projection frame rate, playback speed, thermal statu
 | Network reported as metered or severe thermal load | Up to 480p |
 | Critical thermal load or equivalent load assessment | Up to 360p |
 
-An explicitly selected resolution is not replaced by these Auto steps. Frame rate still remains subject to projection capacity and playback speed. Faster playback increases decoder throughput requirements and may limit the suitable source frame rate.
+An explicitly selected resolution is not replaced by these Auto steps, but the mobile-data limit below still applies to it. Frame rate still remains subject to projection capacity and playback speed. Faster playback increases decoder throughput requirements and may limit the suitable source frame rate.
+
+### Mobile data
+
+Mobile data (cellular) always counts as metered, also when a carrier flags 5G as temporarily unmetered; Wi-Fi follows Android's metered flag (a phone hotspot is metered). On a metered network:
+
+- **Quality on mobile data** (default 480p) caps phone and car video, also explicit qualities, together with a bitrate ceiling.
+- Audio quality **Auto** takes ~50–70 kbit/s (Opus/HE-AAC) instead of ~128–160 kbit/s; live streams take the smaller audio rendition.
+- Read-ahead stops at 15 s and resumes below 8 s, in bursts instead of after every segment.
+- No watch-page prefetch, no prefetch of neighbouring browse tabs, related videos only on tap, silent subscription refresh every 5 minutes instead of every minute.
+- Thumbnails with **Auto** resolution load one size smaller, and an image already in the cache is used before anything is downloaded.
+
+Settings → Diagnostics shows what the players downloaded and what went through the app's own requests, split into mobile and Wi-Fi.
 
 SurfaceView is the native car player's default output. TextureView is a saved alternative for problematic hosts. Hardware codec checks, bounded image sizes and cached thumbnails help avoid unnecessary decoder, memory and copy load. These measures do not guarantee smooth playback on every head unit.
 

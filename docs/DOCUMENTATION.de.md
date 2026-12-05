@@ -123,7 +123,7 @@ ExoPlayer ist der native Standard. Ein gespeicherter älterer Backend-Wert `auto
 | Einstellung | Optionen / Werte | Standard | Hinweise |
 | --- | --- | --- | --- |
 | Standard-Audiosprache | Auto (Originalspur) · Gerätesprache · Originalspur · Deutsch · Englisch | Originalspur | Wunsch für die Stream-Auswahl; keine Garantie für eine zusätzliche Tonspur. |
-| Standard-Audioqualität | Auto (höchste) · Hoch · Mittel · Niedrig | Auto | Relative Qualitätsstufen der verfügbaren Streams, keine festen Bitraten. |
+| Standard-Audioqualität | Auto (spart mobile Daten) · Hoch · Mittel · Niedrig | Auto | Relative Qualitätsstufen der verfügbaren Streams, keine festen Bitraten. Auto nimmt im WLAN ca. 128–160 kbit/s, mit mobilen Daten ca. 50–70 kbit/s. |
 
 ### Darstellung
 
@@ -192,7 +192,19 @@ Der Auto-Player berücksichtigt Projektionsbildrate, Wiedergabegeschwindigkeit, 
 | Als getaktet gemeldetes Netz oder starke thermische Belastung | Bis 480p |
 | Kritische thermische Belastung bzw. entsprechende Lastbewertung | Bis 360p |
 
-Eine explizit gewählte Auflösung wird nicht wie die Auto-Vorgabe durch diese Abstufung ersetzt. Die Bildrate bleibt dennoch an Projektionsbudget und Geschwindigkeit gebunden. Mehrfache Wiedergabegeschwindigkeit erhöht die nötige Decoderleistung und kann die passende Quellbildrate begrenzen.
+Eine explizit gewählte Auflösung wird nicht wie die Auto-Vorgabe durch diese Abstufung ersetzt, die Grenze für mobile Daten (siehe unten) gilt aber auch für sie. Die Bildrate bleibt dennoch an Projektionsbudget und Geschwindigkeit gebunden. Mehrfache Wiedergabegeschwindigkeit erhöht die nötige Decoderleistung und kann die passende Quellbildrate begrenzen.
+
+### Mobile Daten
+
+Mobilfunk gilt immer als getaktet, auch wenn ein Anbieter 5G als vorübergehend ungetaktet meldet; WLAN folgt der Android-Einstufung (ein Handy-Hotspot ist getaktet). In einem getakteten Netz gilt:
+
+- **Qualität bei mobilen Daten** (Standard 480p) begrenzt Handy- und Auto-Video, auch fest gewählte Qualitäten, zusammen mit einer Bitratengrenze.
+- Audioqualität **Auto** nimmt ca. 50–70 kbit/s (Opus/HE-AAC) statt ca. 128–160 kbit/s; Livestreams nehmen die kleinere Audiospur.
+- Der Vorpuffer endet bei 15 s und lädt erst unter 8 s weiter, also stoßweise statt nach jedem Segment.
+- Kein Vorladen von Watch-Seiten oder benachbarten Tabs, ähnliche Videos erst auf Tippen, stille Abo-Aktualisierung alle 5 statt jede Minute.
+- Vorschaubilder mit Auflösung **Auto** laden eine Stufe kleiner, und ein bereits gecachtes Bild wird vor jedem Download verwendet.
+
+Einstellungen → Diagnose zeigt, was die Player heruntergeladen haben und was über die eigenen Anfragen der App lief, getrennt nach mobil und WLAN.
 
 SurfaceView ist die Standardausgabe des nativen Auto-Players. TextureView ist eine gespeicherte Alternative für problematische Hosts. Hardware-Codec-Prüfung, begrenzte Bildgrößen und gecachte Vorschaubilder sollen unnötige Decoder-, Speicher- und Kopierlast vermeiden. Daraus folgt keine zugesicherte ruckelfreie Wiedergabe für jede Headunit.
 
