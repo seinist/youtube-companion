@@ -8,6 +8,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.AudioTrackAudioOutputProvider
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
@@ -76,34 +77,36 @@ internal class CarRenderersFactory(context: Context, private val lipSync: CarLip
         enableAudioOutputPlaybackParameters: Boolean
     ): AudioSink? {
         // Buffer sizes: phone gets modest increase (1.5s min) to fix Opus software underruns;
-        // head unit gets larger (3s target) for virtual-display stall absorption.
+        // head unit gets a larger range for virtual-display stall absorption.
         // ExoPlayer still starts from load-control threshold (750ms); extra capacity only
         // absorbs feed gaps from slow software decoders or surface stalls.
         val minUs: Int
-        val targetUs: Int
         val maxUs: Int
         val factor: Int
         if (headUnit) {
             minUs = HEAD_UNIT_MIN_PCM_BUFFER_US
-            targetUs = HEAD_UNIT_TARGET_PCM_BUFFER_US
             maxUs = HEAD_UNIT_MAX_PCM_BUFFER_US
             factor = HEAD_UNIT_PCM_BUFFER_FACTOR
         } else {
             minUs = PHONE_MIN_PCM_BUFFER_US
-            targetUs = PHONE_TARGET_PCM_BUFFER_US
             maxUs = PHONE_MAX_PCM_BUFFER_US
             factor = PHONE_PCM_BUFFER_FACTOR
         }
+        // Keep scaling the platform minimum within these bounds. Media3's target-duration
+        // API uses a fixed duration and would change the buffering on affected devices.
+        @Suppress("DEPRECATION")
         val buffer = DefaultAudioTrackBufferSizeProvider.Builder()
             .setMinPcmBufferDurationUs(minUs)
-            .setTargetPcmBufferDurationUs(targetUs)
             .setMaxPcmBufferDurationUs(maxUs)
             .setPcmBufferMultiplicationFactor(factor)
+            .build()
+        val outputProvider = AudioTrackAudioOutputProvider.Builder(context)
+            .setAudioTrackBufferSizeProvider(buffer)
             .build()
         return DefaultAudioSink.Builder(context)
             .setEnableFloatOutput(enableFloatOutput)
             .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParameters)
-            .setAudioTrackBufferSizeProvider(buffer)
+            .setAudioOutputProvider(outputProvider)
             .build()
     }
 
@@ -111,12 +114,10 @@ internal class CarRenderersFactory(context: Context, private val lipSync: CarLip
         const val HEAD_UNIT_LATE_INPUT_US = 100_000L
         // Head unit: 2–4s (virtual-display can stall video thread)
         const val HEAD_UNIT_MIN_PCM_BUFFER_US = 2_000_000
-        const val HEAD_UNIT_TARGET_PCM_BUFFER_US = 3_000_000
         const val HEAD_UNIT_MAX_PCM_BUFFER_US = 4_000_000
         const val HEAD_UNIT_PCM_BUFFER_FACTOR = 4
         // Phone: 1.5–3.5s (fixes Opus software decode underruns, low latency for AAC)
         const val PHONE_MIN_PCM_BUFFER_US = 1_500_000
-        const val PHONE_TARGET_PCM_BUFFER_US = 2_500_000
         const val PHONE_MAX_PCM_BUFFER_US = 3_500_000
         const val PHONE_PCM_BUFFER_FACTOR = 3
     }

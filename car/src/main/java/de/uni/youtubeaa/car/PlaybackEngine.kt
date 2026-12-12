@@ -122,6 +122,7 @@ object PlaybackEngine : VideoSessionBridge.Controller {
         internal val decoderLease: ProjectionDecoderLease
     )
 
+    @ConsistentCopyVisibility
     data class ProjectionDecoderLease internal constructor(
         val videoWasDisabled: Boolean,
         val wasPlaying: Boolean,

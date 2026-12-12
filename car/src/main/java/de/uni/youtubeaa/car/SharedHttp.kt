@@ -45,12 +45,6 @@ object SharedHttp {
                 .body(CountingBody(body) { received -> DataUsageStats.recordNetwork(bucket, sent + headerBytes + received) })
                 .build()
         }
-
-        private fun okhttp3.Headers.byteCount(): Long {
-            var total = 0L
-            for (i in 0 until size) total += name(i).length + value(i).length + 4
-            return total
-        }
     }
 
     /** Reports the body bytes read once, when the body is exhausted or closed. */
